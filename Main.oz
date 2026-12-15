@@ -50,15 +50,6 @@ define
         end
     end
 
-    fun {NextPos X Y Dir}
-        case Dir 
-        of north then pos(x:X y:Y-1)
-        [] south then pos(x:X y:Y+1)
-        [] east then pos(x:X+1 y:Y)
-        [] west then pos(x:X-1 y:Y)
-        end
-    end
-
 
     fun {InBounds X Y Ncol Nrow}
         if X >= 0 andthen X < Ncol andthen Y >= 0 andthen Y < Nrow then 
@@ -101,21 +92,9 @@ define
         end}   
     end
 
-    fun {CleanAgentTrail Trails Id GUIPort Agents}
-        case Trails of nil then nil
-        [] T|Rest then
-            if T.id == Id then
-                {GUIPort dispawnTrail(T.x T.y)}
-                {Broadcast Agents trailDispawned(T.x T.y)}
-                {CleanAgentTrail Rest Id GUIPort Agents}
-            else
-                T | {CleanAgentTrail Rest Id GUIPort Agents}
-            end
-        end
-    end
 
-    Ncol = 28
-    Nrow = 28
+
+
     % TODO: Complete this concurrent functional agent to handle all the message-passing
     % between the GUI and the Agents according to the TrOzn specifications
     fun {GameController State}
@@ -125,7 +104,7 @@ define
             if {HasFeature State.tracker Id} then
                 Agent = {Record.get State.tracker Id}
             in
-                if not Agent.alive then
+                if {Not Agent.alive} then
                     {Send Agent.port invalidAction()}
                     {GameController State}
                 elseif {Is180Turn Agent.dir Dir} then
@@ -174,26 +153,26 @@ define
             if {HasFeature State.tracker Id} then
                 Agent = {Record.get State.tracker Id}
             in
-                if not Agent.alive then
+                if {Not Agent.alive} then
                     {GameController State}
                 else
-                % here we define the support function to handle the case of elimination
 
                     %Remove the trail
-                    fun {RemoveTrail Trails Id CurrentTracker}
+                    fun {RemoveTrail Trails TargetId CurrentTracker}
                         case Trails of nil then nil
                         [] T|Rest then
-                            if T.id == Id then
+                            if T.id == TargetId then
                                 {State.gui dispawnTrail(T.x T.y)}
+
                                 {Broadcast CurrentTracker trailDispawned(T.x T.y)}
-                                {RemoveTrail Rest Id CurrentTracker}
+                                {RemoveTrail Rest TargetId CurrentTracker}
                             else
-                                T | {RemoveTrail Rest Id CurrentTracker}
+                                T | {RemoveTrail Rest TargetId CurrentTracker}
                             end
                         end
                     end
 
-                    % Remove the bot 
+                    % here we define the support function to handle the case of elimination
                     fun {OverBot CurrentState}
                         NewBlueScore
                         NewOrangeScore
@@ -213,6 +192,7 @@ define
                             NewOrangeScore = CurrentState.orangeScore
                         end
                         {CurrentState.gui crashBot(Id)}
+                        {CurrentState.gui dispawnBot(Id)}
                         {CurrentState.gui updateScore('blue' NewBlueScore)}
                         {CurrentState.gui updateScore('orange' NewOrangeScore)}
 
@@ -220,11 +200,11 @@ define
                         {Send Agent.port shutdown()}
 
 
-                        if not BlueAliveList then
+                        if {Not BlueAliveList} then
                             {System.show log('Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
-                        elseif not OrangeAliveList then
+                        elseif {Not OrangeAliveList} then
                             {System.show log('Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
@@ -238,16 +218,76 @@ define
                         )}
                         NewState
                     end
+
+                    %check two bot in a case's condition
+                    fun {CheckBotsinCollision Tracker CurrentId TargetX TargetY}
+                        OtherBot = {List.filter {Record.toList Tracker} fun {$ A}
+                            A.alive andthen A.id \= CurrentId andthen A.x == TargetX andthen A.y == TargetY
+                        end}
+                    in
+                        case OtherBot of nil then none
+                        [] H|_ then H
+                        end
+                    end
+
+                    % elimination for condition of two bot in a case
+                    fun{CrashBotsInCollision Bot1 Bot2 CurrentState}
+                        BotA = {AdjoinAt Bot1 'alive' false}
+                        BotB = {AdjoinAt Bot2 'alive' false}
+
+                        TrackerA = {AdjoinAt CurrentState.tracker Bot1.id BotA}
+                        TrackerB = {AdjoinAt TrackerA Bot2.id BotB}
+
+                        TrailsA = {RemoveTrail CurrentState.trails Bot1.id TrackerB}
+                        TrailsB = {RemoveTrail TrailsA Bot2.id TrackerB}
+
+                        AliveList = {Record.toList TrackerB}
+                        BlueAlive = {List.some AliveList fun{$ T} T.alive andthen T.team == 'blue' end}
+                        OrangeAlive = {List.some AliveList fun{$ T} T.alive andthen T.team == 'orange' end}
+                    in
+                        {CurrentState.gui crashBot(Bot1.id)}
+                        {CurrentState.gui dispawnBot(Bot1.id)}
+                        {Broadcast TrackerB cycleCrashed(Bot1.id Bot1.team)}
+                        {Send Bot1.port shutdown()}
+                        {CurrentState.gui crashBot(Bot2.id)}
+                        {CurrentState.gui dispawnBot(Bot2.id)}
+                        {Broadcast TrackerB cycleCrashed(Bot2.id Bot2.team)}
+                        {Send Bot2.port shutdown()}
+
+                        if {Not BlueAlive} andthen {Not OrangeAlive}then
+                            {System.show log('Draw! Head-on collision!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Delay 1000}
+                            {Application.exit 0}
+                        elseif {Not BlueAlive} then
+                            {System.show log('Orange team wins!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Delay 1000}
+                            {Application.exit 0}
+                        elseif {Not OrangeAlive} then
+                            {System.show log('Blue team wins!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Delay 1000}
+                            {Application.exit 0}
+                        end
+
+                        {Adjoin CurrentState state(
+                            'tracker': TrackerB
+                            'trails': TrailsB
+                        )}
+                    end
+                    CollisionBots = {CheckBotsinCollision State.tracker Id X Y}
                 in
             % TODO: Check collision conditions:
             % - Did the cycle hit a wall/obstacle?
             % - Did the cycle hit an active light trail (friendly or enemy)?
             % - If so, eliminate the cycle ({State.gui crashBot(Id)}), award points, and notify agents
-                    if {IsWall {GetTile State.grid X Y Ncol Nrow}} then
+                    if {IsWall {GetTile State.grid X Y State.ncol State.nrow}} then
                         FinalState = {OverBot State}
                     in
                         {GameController FinalState}
-                    elseif {IsTrail State.trails X Y} andthen (not Agent.shield) then
+                    elseif CollisionBots \= none then
+                        FinalState = {CrashBotsInCollision Agent CollisionBots State}
+                    in
+                        {GameController FinalState}
+                    elseif {IsTrail State.trails X Y} andthen {Not Agent.shield} then
                         FinalState = {OverBot State}
                         in
                             {GameController FinalState}
@@ -281,14 +321,19 @@ define
                             fun {ExpireTrail TrailList}
                                 case TrailList of nil then nil
                                 [] T|Rest then
-                                    NewLife = T.life - 1
-                                in
-                                    if NewLife =< 0 then
-                                        {State.gui dispawnTrail(T.x T.y)}
-                                        {ExpireTrail Rest}
+                                    if T.id == Id then
+                                        NewLife = T.life - 1
+                                    in
+                                        if NewLife =< 0 then
+                                            {State.gui dispawnTrail(T.x T.y)}
+                                            {Broadcast State.tracker trailDispawned(T.x T.y)}
+                                            {ExpireTrail Rest}
+                                        else
+                                            {AdjoinAt T 'life' NewLife} | {ExpireTrail Rest}
+                                        end
                                     else
-                                        {AdjoinAt T 'life' NewLife} | {ExpireTrail Rest}
-                                    end
+                                        T | {ExpireTrail Rest}
+                                    end 
                                 end
                             end
 
@@ -304,6 +349,7 @@ define
 
                             if{IsTrail State.trails X Y} andthen Agent.shield then
                                 {State.gui dispawnTrail(X Y)}
+                                {Broadcast State.tracker trailDispawned(X Y)}
                                 TrailsHitWithShield = {RemoveTrailwithShield State.trails X Y}
                                 AgentHitWithShield = {AdjoinAt Agent 'shield' false}
                             else
@@ -317,14 +363,15 @@ define
 
                             if GetCore then
                                 {State.gui dispawnCore(X Y)}
+                                {Broadcast State.tracker coreDispawned(X Y)}
                                 NewCore = {List.filter State.cores fun {$ C} C.x \= X orelse C.y \= Y end}
 
                                 if Team == 'blue' then
-                                    NewBlueScore = State.blueScore + 100
+                                    NewBlueScore = State.blueScore + 110
                                     NewOrangeScore = State.orangeScore
                                 else
                                     NewBlueScore = State.blueScore
-                                    NewOrangeScore = State.orangeScore + 100
+                                    NewOrangeScore = State.orangeScore + 110
                                 end
                                 
                                 if({OS.rand} mod 2) == 0 then
@@ -376,6 +423,7 @@ define
                                 'orangeScore': NewOrangeScore
                             )}
                             {State.gui spawnTrail(Id Team X Y)}
+                            {Broadcast FinalTracker trailSpawned(Id Team X Y)}
                             if Team == 'blue' then
                                 {State.gui updateScore('blue' NewBlueScore)}
                             else
@@ -391,7 +439,12 @@ define
             end
         end
 
-        % Handles coreSpawned messages from the GUI
+
+
+        % TODO: Add other functions to handle messages here
+        % (e.g., coreDispawned, tellTeam, etc.)
+        % ...
+                % Handles coreSpawned messages from the GUI
         fun {CoreSpawned coreSpawned(X Y)}
             NewCores = core(x:X y:Y) | State.cores
             NewState = {AdjoinAt State 'cores' NewCores}
@@ -400,15 +453,6 @@ define
             {GameController NewState}
         end
 
-        fun {CoreDispawned coreDispawned(X Y)}
-            NewCores = {List.filter State.cores fun {$ C}
-                C.x \= X orelse C.y \= Y
-            end}
-            NewState = {AdjoinAt State 'cores' NewCores}
-        in
-            {Broadcast State.tracker coreDispawned(X Y)}
-            {GameController NewState}
-        end
 
         fun {TellTeam tellTeam(Id Record)}
             if {HasFeature State.tracker Id} then
@@ -425,10 +469,21 @@ define
             {GameController State}
         end
 
+        fun {TimeUp timeUp()}
+            {Broadcast State.tracker shutdown()}
+            
+            if State.blueScore > State.orangeScore then
+                {System.show log('Time is up! Blue team wins!' 'Blue': State.blueScore 'Orange': State.orangeScore)}
+            elseif State.orangeScore > State.blueScore then
+                {System.show log('Time is up! Orange team wins!' 'Blue': State.blueScore 'Orange': State.orangeScore)}
+            else
+                {System.show log('Time is up! Draw!' 'Blue': State.blueScore 'Orange': State.orangeScore)}
+            end
 
-        % TODO: Add other functions to handle messages here
-        % (e.g., coreDispawned, tellTeam, etc.)
-        % ...
+            {Delay 1000}
+            {Application.exit 0}
+            {GameController State}
+        end
     in
         % TODO: Complete the interface record and discard unknown messages
         % Every handler function is a field in the interface() record
@@ -437,19 +492,12 @@ define
             Interface = interface(
                 'changeDir': ChangeDir
                 'advancedTo': AdvancedTo
-                'coreSpawned': CoreSpawned
+
                 % TODO: Add other message labels here
                 % ...
-                'coreDispawned': CoreDispawned
+                'coreSpawned': CoreSpawned
                 'tellTeam': TellTeam
-                'trailSpawned': fun {$ trailSpawned(Id Team X Y)}
-                    {Broadcast State.tracker trailSpawned(Id Team X Y)}
-                    {GameController State}
-                end
-                'trailDispawned': fun {$ trailDispawned(X Y)}
-                    {Broadcast State.tracker trailDispawned(X Y)}
-                    {GameController State}
-                end
+                'timeUp': TimeUp
             )
         in
             if {HasFeature Interface Dispatch} then
@@ -474,6 +522,9 @@ define
 
         Grid = {Input.genGrid}
         {GUI buildGrid(Grid)}
+        
+        Ncol = {Float.toInt {Float.sqrt {Int.toFloat {List.length Grid}}}}
+        Nrow = {Float.toInt {Float.sqrt {Int.toFloat {List.length Grid}}}}
 
         % TODO: Spawn the cycle agents using AgentManager.spawnBot, assign their unique IDs,
         % and track them in the tracker record:
@@ -496,7 +547,6 @@ define
                     dir: Dir
                     alive: true
                     shield: false
-                    emp: 0
                     isFrozen: false
                 )) | {SpawnBots Rest}
             end
@@ -510,7 +560,6 @@ define
             'tracker': Tracker
             'trails': nil
             'cores': nil
-            'frozenTeam': 'none'
             'gui': GUI
             'grid': Grid
             'blueScore': 0
@@ -518,6 +567,10 @@ define
         )}
     in
         % TODO: Log the winning team name and the score, then use {Application.exit 0}
+        thread
+            {Delay 90000} 
+            {Send Port timeUp()}
+         end
         {Handler Stream Instance}
     end
 
