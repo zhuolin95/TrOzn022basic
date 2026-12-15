@@ -25,8 +25,12 @@ define
     % ...
 
 
+    fun {IsValidDir Dir}
+        Dir == north orelse Dir == south orelse Dir == east orelse Dir == west
+    end
+    
 
-    fun{Is180Turn Dir1 Dir2}
+    fun {Is180Turn Dir1 Dir2}
         case Dir1 of north then
             if Dir2 == south then true 
             else 
@@ -47,6 +51,8 @@ define
             else
                 false
             end
+        else
+            true
         end
     end
 
@@ -107,38 +113,15 @@ define
                 if {Not Agent.alive} then
                     {Send Agent.port invalidAction()}
                     {GameController State}
-                elseif {Is180Turn Agent.dir Dir} then
+                elseif {Not {IsValidDir Dir}} orelse {Is180Turn Agent.currentDir Dir} then
                     {Send Agent.port invalidAction()}
-                    if Agent.isFrozen then
-                        NewAgent = {AdjoinAt Agent 'isFrozen' false}
-                        NewTracker = {AdjoinAt State.tracker Id NewAgent}
-                    in
-                        thread
-                            {Delay 270}
-                            {Send Agent.port advancedTo(Id Agent.team Agent.x Agent.y Agent.dir)}
-                        end
-                        {GameController {AdjoinAt State 'tracker' NewTracker}}
-                    else
-                        {State.gui moveBot(Id Agent.dir)}
-                        {GameController State}
-                    end
+                    {GameController State}
                 else
-                    if Agent.isFrozen then
-                        NewAgent = {Adjoin Agent agent('dir': Dir 'isFrozen': false)}
-                        NewTracker = {AdjoinAt State.tracker Id NewAgent}
-                    in
-                        thread
-                            {Delay 270}
-                            {Send Agent.port advancedTo(Id Agent.team Agent.x Agent.y Dir)}
-                        end
-                        {GameController {AdjoinAt State 'tracker' NewTracker}}
-                    else
-                        NewAgent = {AdjoinAt Agent 'dir' Dir}
-                        NewTracker = {AdjoinAt State.tracker Id NewAgent}
-                    in
-                        {State.gui moveBot(Id Dir)}
-                        {GameController {AdjoinAt State 'tracker' NewTracker}}
-                    end
+                    NewAgent = {AdjoinAt Agent 'dir' Dir}
+                    NewTracker = {AdjoinAt State.tracker Id NewAgent}
+                    NewState = {AdjoinAt State 'tracker' NewTracker}
+                in
+                    {GameController NewState}
                 end
             else
                 {GameController State}
@@ -156,7 +139,6 @@ define
                 if {Not Agent.alive} then
                     {GameController State}
                 else
-
                     %Remove the trail
                     fun {RemoveTrail Trails TargetId CurrentTracker}
                         case Trails of nil then nil
@@ -201,10 +183,12 @@ define
 
 
                         if {Not BlueAliveList} then
+                            {Broadcast NewTracker shutdown()}
                             {System.show log('Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
                         elseif {Not OrangeAliveList} then
+                            {Broadcast NewTracker shutdown()}
                             {System.show log('Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
@@ -218,6 +202,27 @@ define
                         )}
                         NewState
                     end
+
+                    fun {ExpireTrail TrailList}
+                        case TrailList of nil then nil
+                        [] T|Rest then
+                            if T.id == Id then
+                                NewLife = T.life - 1
+                            in
+                                if NewLife =< 0 then
+                                    {State.gui dispawnTrail(T.x T.y)}
+                                    {Broadcast State.tracker trailDispawned(T.x T.y)}
+                                    {ExpireTrail Rest}
+                                else
+                                    {AdjoinAt T 'life' NewLife} | {ExpireTrail Rest}
+                                end
+                            else
+                                T | {ExpireTrail Rest}
+                            end 
+                        end
+                    end
+                    ActiveTrails = {ExpireTrail State.trails}
+                    ActiveTrailsState = {AdjoinAt State 'trails' ActiveTrails}
 
                     %check two bot in a case's condition
                     fun {CheckBotsinCollision Tracker CurrentId TargetX TargetY}
@@ -241,6 +246,15 @@ define
                         TrailsA = {RemoveTrail CurrentState.trails Bot1.id TrackerB}
                         TrailsB = {RemoveTrail TrailsA Bot2.id TrackerB}
 
+                        BlueScoreA = if Bot1.team == 'orange' then 500 else 0 end
+                        BlueScoreB = if Bot2.team == 'orange' then 500 else 0 end
+
+                        OrangeScoreA = if Bot1.team == 'blue' then 500 else 0 end
+                        OrangeScoreB = if Bot1.team == 'blue' then 500 else 0 end
+
+                        NewBlueScore = CurrentState.blueScore + BlueScoreA + BlueScoreB
+                        NewOrangeScore = CurrentState.orangeScore + OrangeScoreA + OrangeScoreB
+
                         AliveList = {Record.toList TrackerB}
                         BlueAlive = {List.some AliveList fun{$ T} T.alive andthen T.team == 'blue' end}
                         OrangeAlive = {List.some AliveList fun{$ T} T.alive andthen T.team == 'orange' end}
@@ -249,21 +263,28 @@ define
                         {CurrentState.gui dispawnBot(Bot1.id)}
                         {Broadcast TrackerB cycleCrashed(Bot1.id Bot1.team)}
                         {Send Bot1.port shutdown()}
+
                         {CurrentState.gui crashBot(Bot2.id)}
                         {CurrentState.gui dispawnBot(Bot2.id)}
                         {Broadcast TrackerB cycleCrashed(Bot2.id Bot2.team)}
                         {Send Bot2.port shutdown()}
 
+                        {CurrentState.gui updateScore('blue' NewBlueScore)}
+                        {CurrentState.gui updateScore('orange' NewOrangeScore)}
+
                         if {Not BlueAlive} andthen {Not OrangeAlive}then
-                            {System.show log('Draw! Head-on collision!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Broadcast TrackerB shutdown()}
+                            {System.show log('collision!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
                         elseif {Not BlueAlive} then
-                            {System.show log('Orange team wins!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Broadcast TrackerB shutdown()}
+                            {System.show log('Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
                         elseif {Not OrangeAlive} then
-                            {System.show log('Blue team wins!' 'Blue': CurrentState.blueScore 'Orange': CurrentState.orangeScore)}
+                            {Broadcast TrackerB shutdown()}
+                            {System.show log('Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
                             {Delay 1000}
                             {Application.exit 0}
                         end
@@ -271,34 +292,35 @@ define
                         {Adjoin CurrentState state(
                             'tracker': TrackerB
                             'trails': TrailsB
+                            'blueScore': NewBlueScore
+                            'orangeScore': NewOrangeScore
                         )}
                     end
                     CollisionBots = {CheckBotsinCollision State.tracker Id X Y}
                 in
-            % TODO: Check collision conditions:
-            % - Did the cycle hit a wall/obstacle?
-            % - Did the cycle hit an active light trail (friendly or enemy)?
-            % - If so, eliminate the cycle ({State.gui crashBot(Id)}), award points, and notify agents
+                    % TODO: Check collision conditions:
+                    % - Did the cycle hit a wall/obstacle?
+                    % - Did the cycle hit an active light trail (friendly or enemy)?
+                    % - If so, eliminate the cycle ({State.gui crashBot(Id)}), award points, and notify agents
                     if {IsWall {GetTile State.grid X Y State.ncol State.nrow}} then
-                        FinalState = {OverBot State}
+                        FinalState = {OverBot ActiveTrailsState}
                     in
                         {GameController FinalState}
                     elseif CollisionBots \= none then
-                        FinalState = {CrashBotsInCollision Agent CollisionBots State}
+                        FinalState = {CrashBotsInCollision Agent CollisionBots ActiveTrailsState}
                     in
                         {GameController FinalState}
-                    elseif {IsTrail State.trails X Y} andthen {Not Agent.shield} then
-                        FinalState = {OverBot State}
+                    elseif {IsTrail ActiveTrails X Y} andthen {Not Agent.shield} then
+                        FinalState = {OverBot ActiveTrailsState}
                         in
                             {GameController FinalState}
                     else
-            % TODO: If the move is valid:
-            % - Check if the cycle entered an Energy Core tile and update score
-            % - Award step survival points
-            % - Register a new light trail segment at (X, Y) and broadcast trailSpawned
-            % - Age active trail segments and despawn expired ones ({State.gui dispawnTrail})
-            % - Broadcast advancedTo to all agents
-
+                        % TODO: If the move is valid:
+                        % - Check if the cycle entered an Energy Core tile and update score
+                        % - Award step survival points
+                        % - Register a new light trail segment at (X, Y) and broadcast trailSpawned
+                        % - Age active trail segments and despawn expired ones ({State.gui dispawnTrail})
+                        % - Broadcast advancedTo to all agents
                         local
                             TrailsHitWithShield
                             AgentHitWithShield
@@ -318,48 +340,29 @@ define
                                     end
                                 end
                             end
-                            fun {ExpireTrail TrailList}
-                                case TrailList of nil then nil
-                                [] T|Rest then
-                                    if T.id == Id then
-                                        NewLife = T.life - 1
-                                    in
-                                        if NewLife =< 0 then
-                                            {State.gui dispawnTrail(T.x T.y)}
-                                            {Broadcast State.tracker trailDispawned(T.x T.y)}
-                                            {ExpireTrail Rest}
-                                        else
-                                            {AdjoinAt T 'life' NewLife} | {ExpireTrail Rest}
-                                        end
-                                    else
-                                        T | {ExpireTrail Rest}
-                                    end 
-                                end
-                            end
 
                             GetCore = {HasCore State.cores X Y}
-                            ExpiredTrails
                             NewTrail 
                             FinalTrails
                             FinalAgent
                             TempTracker
                             FinalTracker
                             NewState
+                            NextDir
                         in
 
-                            if{IsTrail State.trails X Y} andthen Agent.shield then
+                            if{IsTrail ActiveTrails X Y} andthen Agent.shield then
                                 {State.gui dispawnTrail(X Y)}
                                 {Broadcast State.tracker trailDispawned(X Y)}
-                                TrailsHitWithShield = {RemoveTrailwithShield State.trails X Y}
+                                TrailsHitWithShield = {RemoveTrailwithShield ActiveTrails X Y}
                                 AgentHitWithShield = {AdjoinAt Agent 'shield' false}
                             else
-                                TrailsHitWithShield = State.trails
+                                TrailsHitWithShield = ActiveTrails
                                 AgentHitWithShield = Agent
                             end
 
-                            ExpiredTrails = {ExpireTrail TrailsHitWithShield}
                             NewTrail = trail(id:Id team:Team x:X y:Y life:Input.trailLifespan)
-                            FinalTrails = NewTrail | ExpiredTrails
+                            FinalTrails = NewTrail | TrailsHitWithShield
 
                             if GetCore then
                                 {State.gui dispawnCore(X Y)}
@@ -394,11 +397,20 @@ define
                                     NewOrangeScore = State.orangeScore + 10
                                 end 
                             end
+
+                            NextDir = if AgentHitWithShield.dir \= Dir andthen {Not {Is180Turn Dir AgentHitWithShield.dir}}then
+                                AgentHitWithShield.dir
+                            else
+                                Dir
+                            end
+
                             FinalAgent = {Adjoin AgentHitWithShield agent(
                                 'x': X
                                 'y': Y
-                                'dir': Dir
+                                'dir': NextDir
+                                'currentDir': Dir
                                 'shield': NewShield
+                                'isFrozen': false
                             )}
                             TempTracker = {AdjoinAt State.tracker Id FinalAgent}
 
@@ -413,7 +425,7 @@ define
                             else
                                 FinalTracker = TempTracker
                             end
-                        % TODO: Create a NewState record with Adjoin/AdjoinAt function and return it
+                            % TODO: Create a NewState record with Adjoin/AdjoinAt function and return it
 
                             NewState = {Adjoin State state(
                                 'tracker': FinalTracker
@@ -429,7 +441,15 @@ define
                             else
                                 {State.gui updateScore('orange' NewOrangeScore)}
                             end
-                            {Broadcast FinalTracker advancedTo(Id Team X Y Dir)}
+                            {Broadcast FinalTracker advancedTo(Id Team X Y NextDir)}
+                            if AgentHitWithShield.isFrozen then
+                                thread 
+                                    {Delay 270} 
+                                    {State.gui moveBot(Id NextDir)}
+                                end
+                            else
+                                {State.gui moveBot(Id NextDir)}
+                            end
                             {GameController NewState}
                         end
                     end
@@ -545,6 +565,7 @@ define
                     x: X
                     y: Y
                     dir: Dir
+                    currentDir: Dir
                     alive: true
                     shield: false
                     isFrozen: false
