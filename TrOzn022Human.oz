@@ -5,13 +5,15 @@ import
 export
     getPort: GetPort
 define
+    % Define a zone to activate keyboard input by clicking with the mouse
     fun {GetPort init(Id Team GCPort _)}
         Stream
         Port = {NewPort Stream}
+        Alive = {NewCell true}
         CtrlHandle
         Desc = td(
             label(
-                text: ("Player " # Id # " (" # Team # ") - Click box below & press Arrows / WASD")
+                text: ("Player " # Id # " (" # Team # ") - Click box below & press Arrows")
                 bg: white
                 padx: 10
                 pady: 10
@@ -26,22 +28,26 @@ define
     in
         {Win show}
 
+        % bind up/down/left/right flech 
         for Target in [Win CtrlHandle] do
-            {Target bind(event:"<Up>"    action:proc {$} {System.show key(Id north)} {Send GCPort changeDir(Id north)} end)}
-            {Target bind(event:"<Down>"  action:proc {$} {System.show key(Id south)} {Send GCPort changeDir(Id south)} end)}
-            {Target bind(event:"<Left>"  action:proc {$} {System.show key(Id west)}  {Send GCPort changeDir(Id west)}  end)}
-            {Target bind(event:"<Right>" action:proc {$} {System.show key(Id east)}  {Send GCPort changeDir(Id east)}  end)}
-
-            {Target bind(event:"w" action:proc {$} {System.show key(Id north)} {Send GCPort changeDir(Id north)} end)}
-            {Target bind(event:"s" action:proc {$} {System.show key(Id south)} {Send GCPort changeDir(Id south)} end)}
-            {Target bind(event:"a" action:proc {$} {System.show key(Id west)}  {Send GCPort changeDir(Id west)}  end)}
-            {Target bind(event:"d" action:proc {$} {System.show key(Id east)}  {Send GCPort changeDir(Id east)}  end)}
+            {Target bind(event:"<Up>"    action:proc {$} if @Alive then {Send GCPort changeDir(Id north)} end)}
+            {Target bind(event:"<Down>"  action:proc {$} if @Alive then {Send GCPort changeDir(Id south)} end)}
+            {Target bind(event:"<Left>"  action:proc {$} if @Alive then {Send GCPort changeDir(Id west)}  end)}
+            {Target bind(event:"<Right>" action:proc {$} if @Alive then {Send GCPort changeDir(Id east)}  end)}
         end
 
+
+        % Continuously check if the game has finished or an invalid action occurred
         thread
             proc {Loop S}
                 case S of nil then skip
+                [] cycleCrashed(CId _)|Rest then
+                    if CId == Id then
+                        Alive := false
+                    end
+                    {Loop Rest}
                 [] shutdown()|_ then
+                    {Assign Alive false}
                     {Win close}
                 [] invalidAction()|Rest then
                     {System.show info('Illegal 180-degree turn ignored')}
