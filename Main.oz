@@ -25,11 +25,13 @@ define
     % ...
 
 
+    %Check the given direction is a correct input
     fun {IsValidDir Dir}
         Dir == north orelse Dir == south orelse Dir == east orelse Dir == west
     end
     
 
+    % Check 180 degree turn
     fun {Is180Turn Dir1 Dir2}
         case Dir1 of north then
             if Dir2 == south then true 
@@ -57,6 +59,7 @@ define
     end
 
 
+    % Check if the current position is in bound
     fun {InBounds X Y Ncol Nrow}
         if X >= 0 andthen X < Ncol andthen Y >= 0 andthen Y < Nrow then 
             true
@@ -65,6 +68,7 @@ define
         end
     end
     
+    % return the current position
     fun {GetTile Grid X Y Ncol Nrow}
         if {InBounds X Y Ncol Nrow} then
             {List.nth Grid (Y*Ncol + X + 1)}
@@ -73,6 +77,7 @@ define
         end
     end
 
+    % check if the current position is Wall
     fun {IsWall Tile}
         if Tile == 1 then 
             true
@@ -81,6 +86,8 @@ define
         end
     end
 
+
+    % Check the current position is a trail
     fun {IsTrail Trails X Y}
         case Trails of nil then false
         [] T|Rest then
@@ -92,6 +99,8 @@ define
         end
     end
 
+
+    % remove trail hit by a bot with shield
     fun {RemoveTrailwithShield Trails X Y}
         {List.filter Trails fun {$ T} 
             T.x \= X orelse T.y \= Y 
@@ -107,8 +116,9 @@ define
         % Handles changeDir messages sent by a cycle agent
         % TODO: Verify the move is legal (no direct 180-degree reverse turn)
         fun {ChangeDir changeDir(Id Dir)}
+            %Check if the given Id exists in tracker's record
             if {HasFeature State.tracker Id} then
-                Agent = {Record.get State.tracker Id}
+                Agent = State.tracker.Id
             in
                 if {Not Agent.alive} then
                     {Send Agent.port invalidAction()}
@@ -132,20 +142,18 @@ define
 
         % Handles advancedTo messages sent by the GUI when a cycle reaches a tile
         fun {AdvancedTo advancedTo(Id Team X Y Dir)}
-            {System.show log(Id Team X Y Dir)}
             if {HasFeature State.tracker Id} then
-                Agent = {Record.get State.tracker Id}
+                Agent = State.tracker.Id
             in
                 if {Not Agent.alive} then
                     {GameController State}
                 else
-                    %Remove the trail
+                    %Remove the trail of the bot eliminate
                     fun {RemoveTrail Trails TargetId CurrentTracker}
                         case Trails of nil then nil
                         [] T|Rest then
                             if T.id == TargetId then
                                 {State.gui dispawnTrail(T.x T.y)}
-
                                 {Broadcast CurrentTracker trailDispawned(T.x T.y)}
                                 {RemoveTrail Rest TargetId CurrentTracker}
                             else
@@ -306,14 +314,16 @@ define
                         FinalState = {OverBot ActiveTrailsState}
                     in
                         {GameController FinalState}
+
                     elseif CollisionBots \= none then
                         FinalState = {CrashBotsInCollision Agent CollisionBots ActiveTrailsState}
                     in
                         {GameController FinalState}
+
                     elseif {IsTrail ActiveTrails X Y} andthen {Not Agent.shield} then
                         FinalState = {OverBot ActiveTrailsState}
-                        in
-                            {GameController FinalState}
+                    in
+                        {GameController FinalState}
                     else
                         % TODO: If the move is valid:
                         % - Check if the cycle entered an Energy Core tile and update score
@@ -476,7 +486,7 @@ define
 
         fun {TellTeam tellTeam(Id Record)}
             if {HasFeature State.tracker Id} then
-                Sender = {Record.get State.tracker Id}
+                Sender = State.tracker.Id
             in
                 if Sender.alive then
                     {Record.forAll State.tracker proc {$ Tracked}

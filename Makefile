@@ -19,10 +19,12 @@ all:
 	$(OZC) -c AgentManager.oz
 	$(OZC) -c Graphics.oz
 	$(OZC) -c Main.oz
+	$(OZC) -c TrOzn022Human.oz
 	$(OZC) -c TrOzn022Basic.oz
+
 
 run:
 	$(OZENGINE) Main.ozf
 
 clean:
-	rm -f Input.ozf AgentManager.ozf Graphics.ozf Main.ozf TrOzn022Basic.ozf
+	rm -f Input.ozf AgentManager.ozf Graphics.ozf Main.ozf TrOzn022Human.ozf TrOzn022Basic.ozf 
