@@ -162,14 +162,15 @@ define
                         end
                     end
 
-                    % here we define the support function to handle the case of elimination
+                    % the function to handle the case of elimination
                     fun {OverBot CurrentState}
                         NewBlueScore
                         NewOrangeScore
-                        AgentHitWithShield = {AdjoinAt Agent 'alive' false}
-                        NewTracker = {AdjoinAt CurrentState.tracker Id AgentHitWithShield}
-                        TrailsHitWithShield = {RemoveTrail CurrentState.trails Id NewTracker}
                         NewState  
+                        DeadBot = {AdjoinAt Agent 'alive' false}
+                        NewTracker = {AdjoinAt CurrentState.tracker Id DeadBot}
+                        NewTrails = {RemoveTrail CurrentState.trails Id NewTracker}
+
                         AliveList = {Record.toList NewTracker}
                         BlueAliveList = {List.some AliveList fun {$ T} T.alive andthen T.team == 'blue' end}
                         OrangeAliveList = {List.some AliveList fun {$ T} T.alive andthen T.team == 'orange' end}                 
@@ -183,6 +184,7 @@ define
                         end
                         {CurrentState.gui crashBot(Id)}
                         {CurrentState.gui dispawnBot(Id)}
+
                         {CurrentState.gui updateScore('blue' NewBlueScore)}
                         {CurrentState.gui updateScore('orange' NewOrangeScore)}
 
@@ -204,13 +206,15 @@ define
 
                         NewState = {Adjoin CurrentState state(
                             'tracker': NewTracker
-                            'trails': TrailsHitWithShield
+                            'trails': NewTrails
                             'blueScore': NewBlueScore
                             'orangeScore': NewOrangeScore
                         )}
                         NewState
                     end
 
+
+                    % calculate the trail's life for each bot
                     fun {ExpireTrail TrailList}
                         case TrailList of nil then nil
                         [] T|Rest then
@@ -229,12 +233,15 @@ define
                             end 
                         end
                     end
+                    % update trail's life into State
                     ActiveTrails = {ExpireTrail State.trails}
                     ActiveTrailsState = {AdjoinAt State 'trails' ActiveTrails}
 
-                    %check two bot in a case's condition
+
+                    %check if another bot is on the same tile
                     fun {CheckBotsinCollision Tracker CurrentId TargetX TargetY}
-                        OtherBot = {List.filter {Record.toList Tracker} fun {$ A}
+                        AllBots = {Record.toList Tracker}
+                        OtherBot = {List.filter AllBots fun {$ A}
                             A.alive andthen A.id \= CurrentId andthen A.x == TargetX andthen A.y == TargetY
                         end}
                     in
@@ -254,6 +261,7 @@ define
                         TrailsA = {RemoveTrail CurrentState.trails Bot1.id TrackerB}
                         TrailsB = {RemoveTrail TrailsA Bot2.id TrackerB}
 
+                        % if both bots are in same team, enemie team will get 1000 score
                         BlueScoreA = if Bot1.team == 'orange' then 500 else 0 end
                         BlueScoreB = if Bot2.team == 'orange' then 500 else 0 end
 
@@ -280,6 +288,7 @@ define
                         {CurrentState.gui updateScore('blue' NewBlueScore)}
                         {CurrentState.gui updateScore('orange' NewOrangeScore)}
 
+                        % handle the current game situation after collision
                         if {Not BlueAlive} andthen {Not OrangeAlive}then
                             {Broadcast TrackerB shutdown()}
                             {System.show log('collision!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
@@ -304,6 +313,7 @@ define
                             'orangeScore': NewOrangeScore
                         )}
                     end
+                    % Get another bot on the same tile as the current bot (or none)
                     CollisionBots = {CheckBotsinCollision State.tracker Id X Y}
                 in
                     % TODO: Check collision conditions:
@@ -333,13 +343,14 @@ define
                         % - Broadcast advancedTo to all agents
                         local
                             TrailsHitWithShield
-                            AgentHitWithShield
+                            AgentAfterTrail
                             NewBlueScore
                             NewOrangeScore
                             NewShield
                             EMPActive
                             NewCore
 
+                            % if a Core exists in current tile (X Y)
                             fun {HasCore Cores X Y}
                                 case Cores of nil then false
                                 [] C|Rest then
@@ -361,22 +372,27 @@ define
                             NextDir
                         in
 
+                            % while hit trail with shield
                             if{IsTrail ActiveTrails X Y} andthen Agent.shield then
                                 {State.gui dispawnTrail(X Y)}
                                 {Broadcast State.tracker trailDispawned(X Y)}
                                 TrailsHitWithShield = {RemoveTrailwithShield ActiveTrails X Y}
-                                AgentHitWithShield = {AdjoinAt Agent 'shield' false}
+                                AgentAfterTrail = {AdjoinAt Agent 'shield' false}
                             else
                                 TrailsHitWithShield = ActiveTrails
-                                AgentHitWithShield = Agent
+                                AgentAfterTrail = Agent
                             end
 
+                            % Create a trail for the bot at tile (X, Y)
                             NewTrail = trail(id:Id team:Team x:X y:Y life:Input.trailLifespan)
                             FinalTrails = NewTrail | TrailsHitWithShield
 
+
+                            
                             if GetCore then
                                 {State.gui dispawnCore(X Y)}
                                 {Broadcast State.tracker coreDispawned(X Y)}
+                                % Remove the collected core from the actual cores list
                                 NewCore = {List.filter State.cores fun {$ C} C.x \= X orelse C.y \= Y end}
 
                                 if Team == 'blue' then
@@ -387,16 +403,17 @@ define
                                     NewOrangeScore = State.orangeScore + 110
                                 end
                                 
+                                % or shield or EMP
                                 if({OS.rand} mod 2) == 0 then
                                     NewShield = true
                                     EMPActive = false
                                 else
-                                    NewShield = AgentHitWithShield.shield
+                                    NewShield = AgentAfterTrail.shield
                                     EMPActive = true
                                 end
                             else
                                 NewCore = State.cores
-                                NewShield = AgentHitWithShield.shield
+                                NewShield = AgentAfterTrail.shield
                                 EMPActive = false
 
                                 if Team == 'blue' then
@@ -408,13 +425,14 @@ define
                                 end 
                             end
 
-                            NextDir = if AgentHitWithShield.dir \= Dir andthen {Not {Is180Turn Dir AgentHitWithShield.dir}}then
-                                AgentHitWithShield.dir
+                            %Get next direction and compare with current direction
+                            NextDir = if AgentAfterTrail.dir \= Dir andthen {Not {Is180Turn Dir AgentAfterTrail.dir}}then
+                                AgentAfterTrail.dir
                             else
                                 Dir
                             end
 
-                            FinalAgent = {Adjoin AgentHitWithShield agent(
+                            FinalAgent = {Adjoin AgentAfterTrail agent(
                                 'x': X
                                 'y': Y
                                 'dir': NextDir
@@ -424,6 +442,7 @@ define
                             )}
                             TempTracker = {AdjoinAt State.tracker Id FinalAgent}
 
+                            % frozen the enemie team while having EMP
                              if EMPActive then
                                 FinalTracker = {Record.map TempTracker fun {$ T}
                                     if T.alive andthen T.team \= Team then
@@ -452,7 +471,8 @@ define
                                 {State.gui updateScore('orange' NewOrangeScore)}
                             end
                             {Broadcast FinalTracker advancedTo(Id Team X Y NextDir)}
-                            if AgentHitWithShield.isFrozen then
+                            % freeze for 270ms, as 1 tick
+                            if AgentAfterTrail.isFrozen then
                                 thread 
                                     {Delay 270} 
                                     {State.gui moveBot(Id NextDir)}
@@ -474,7 +494,8 @@ define
         % TODO: Add other functions to handle messages here
         % (e.g., coreDispawned, tellTeam, etc.)
         % ...
-                % Handles coreSpawned messages from the GUI
+
+        % Handles coreSpawned messages from the GUI
         fun {CoreSpawned coreSpawned(X Y)}
             NewCores = core(x:X y:Y) | State.cores
             NewState = {AdjoinAt State 'cores' NewCores}
@@ -484,6 +505,7 @@ define
         end
 
 
+        
         fun {TellTeam tellTeam(Id Record)}
             if {HasFeature State.tracker Id} then
                 Sender = State.tracker.Id
