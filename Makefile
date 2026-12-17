@@ -1,8 +1,8 @@
 # -------------------------------------------------------------
-# LINFO1131 - Project 2024: TrOzn: Battle for The Grid
-# Group Number: <GROUP_NUMBER>
-# Student 1: <NOMA1> - <NAME1>
-# Student 2: <NOMA2> - <NAME2>
+# LINFO1131 - Project 2026: TrOzn: Battle for The Grid
+# Group Number: <22>
+# Student 1: <06142400> - <Wu Zhuolin>
+# Student 2: <43472200> - <Wu Jiachen>
 # -------------------------------------------------------------
 
 UNAME_S := $(shell uname -s)
