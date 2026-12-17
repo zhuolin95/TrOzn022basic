@@ -17,8 +17,8 @@ define
     Bots = [
         bot('blue' 'TrOzn022Basic' 3 13 'east')
         bot('blue' 'TrOzn022Basic' 3 14 'east')
-        bot('orange' 'TrOzn021Basic' 24 13 'west')
-        bot('orange' 'TrOzn021Basic' 24 14 'west')
+        bot('orange' 'TrOzn022Basic' 24 13 'west')
+        bot('orange' 'TrOzn022Basic' 24 14 'west')
     ]
 
     % Default 28x28 Arena Layout:
