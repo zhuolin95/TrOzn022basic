@@ -161,7 +161,7 @@ define
         in
             if Id == State.id then
                 S2 = {Adjoin S1 state(x:X y:Y dir:Dir prev:State.dir)}
-                Choice = try {Decide S2} catch E then Dir end
+                Choice = try {Decide S2} catch _ then Dir end
             in
                 {Send State.gcport changeDir(State.id Choice)}
                 {Agent S2}
@@ -171,7 +171,7 @@ define
         end
 
         % Called when a light trail segment appears on the Grid
-        fun {TrailSpawned trailSpawned(Id Team X Y)}
+        fun {TrailSpawned trailSpawned(_ _ X Y)}
             % TODO: Track trail locations in your local state
                 if {List.some State.trails fun {$ T} T.x == X andthen T.y == Y end} then
                     {Agent State}
@@ -203,14 +203,14 @@ define
         end
 
         % Called when a cycle crashes
-        fun {CycleCrashed cycleCrashed(Id Team)}
+        fun {CycleCrashed cycleCrashed(Id _)}
             {Agent {AdjoinAt State 'cycles'
                     {Map State.cycles
                      fun {$ C} if C.id == Id then {AdjoinAt C 'alive' false} else C end end}}}
         end
 
         % Called when your teammate sends a message via tellTeam
-        fun {TellTeam tellTeam(Id Payload)}
+        fun {TellTeam tellTeam(_ _)}
             % TODO: Process coordination message from teammate
             {Agent State}
         end

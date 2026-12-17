@@ -195,12 +195,12 @@ define
                         if {Not BlueAliveList} then
                             {Broadcast NewTracker shutdown()}
                             {System.show log('Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
-                            {Delay 1000}
+                            {Delay 3000}
                             {Application.exit 0}
                         elseif {Not OrangeAliveList} then
                             {Broadcast NewTracker shutdown()}
                             {System.show log('Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
-                            {Delay 1000}
+                            {Delay 3000}
                             {Application.exit 0}
                         end 
 
@@ -291,18 +291,22 @@ define
                         % handle the current game situation after collision
                         if {Not BlueAlive} andthen {Not OrangeAlive}then
                             {Broadcast TrackerB shutdown()}
-                            {System.show log('collision!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
-                            {Delay 1000}
+                            if NewBlueScore > NewOrangeScore then
+                                {System.show log('Collision! Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
+                            else 
+                                {System.show log('Collision! Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
+                            end
+                            {Delay 3000}
                             {Application.exit 0}
                         elseif {Not BlueAlive} then
                             {Broadcast TrackerB shutdown()}
                             {System.show log('Orange team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
-                            {Delay 1000}
+                            {Delay 3000}
                             {Application.exit 0}
                         elseif {Not OrangeAlive} then
                             {Broadcast TrackerB shutdown()}
                             {System.show log('Blue team wins!' 'Blue': NewBlueScore 'Orange': NewOrangeScore)}
-                            {Delay 1000}
+                            {Delay 3000}
                             {Application.exit 0}
                         end
 
@@ -471,14 +475,16 @@ define
                                 {State.gui updateScore('orange' NewOrangeScore)}
                             end
                             {Broadcast FinalTracker advancedTo(Id Team X Y NextDir)}
-                            % freeze for 270ms, as 1 tick
-                            if AgentAfterTrail.isFrozen then
-                                thread 
-                                    {Delay 270} 
-                                    {State.gui moveBot(Id NextDir)}
+
+                            % wait 20ms for receiving nextDir before the next move
+                            thread 
+                                % freeze = 270ms + 20ms
+                                if AgentAfterTrail.isFrozen then
+                                    {Delay 290} 
+                                else
+                                    {Delay 20}
                                 end
-                            else
-                                {State.gui moveBot(Id NextDir)}
+                                {Send State.port moveAgent(Id)}
                             end
                             {GameController NewState}
                         end
@@ -532,10 +538,18 @@ define
                 {System.show log('Time is up! Draw!' 'Blue': State.blueScore 'Orange': State.orangeScore)}
             end
 
-            {Delay 1000}
+            {Delay 3000}
             {Application.exit 0}
             {GameController State}
         end
+
+        fun {MoveAgent moveAgent(Id)}
+            if {HasFeature State.tracker Id} andthen State.tracker.Id.alive then
+                {State.gui moveBot(Id State.tracker.Id.dir)}
+            end
+            {GameController State}
+        end
+
     in
         % TODO: Complete the interface record and discard unknown messages
         % Every handler function is a field in the interface() record
@@ -547,6 +561,7 @@ define
 
                 % TODO: Add other message labels here
                 % ...
+                'moveAgent': MoveAgent
                 'coreSpawned': CoreSpawned
                 'tellTeam': TellTeam
                 'timeUp': TimeUp
@@ -615,6 +630,7 @@ define
             'cores': nil
             'gui': GUI
             'grid': Grid
+            'port': Port
             'blueScore': 0
             'orangeScore': 0
         )}

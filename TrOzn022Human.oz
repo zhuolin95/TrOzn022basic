@@ -10,33 +10,26 @@ define
         Stream
         Port = {NewPort Stream}
         Alive = {NewCell true}
-        CtrlHandle
         Desc = td(
             label(
-                text: ("Player " # Id # " (" # Team # ") - Click box below & press Arrows")
+                text: ("Player " # Id # " (" # Team # ") - Control your bot with w a s d ")
                 bg: white
-                padx: 10
-                pady: 10
-            )
-            entry(
-                'handle': CtrlHandle
-                width: 30
-                bg: lightyellow
+                fg: black
+                padx: 15
+                pady: 15
             )
         )
         Win = {QTk.build Desc}
     in
+        {Win set(geometry: geometry(x:300 y:950))}
         {Win show}
 
         % bind up/down/left/right flech 
-        for Target in [Win CtrlHandle] do
-            {Target bind(event:"<Up>"    action:proc {$} if @Alive then {Send GCPort changeDir(Id north)} end)}
-            {Target bind(event:"<Down>"  action:proc {$} if @Alive then {Send GCPort changeDir(Id south)} end)}
-            {Target bind(event:"<Left>"  action:proc {$} if @Alive then {Send GCPort changeDir(Id west)}  end)}
-            {Target bind(event:"<Right>" action:proc {$} if @Alive then {Send GCPort changeDir(Id east)}  end)}
-        end
-
-
+        {Win bind(event:"w"    action:proc {$} if @Alive then {Send GCPort changeDir(Id north)} end end)}
+        {Win bind(event:"s"  action:proc {$} if @Alive then {Send GCPort changeDir(Id south)} end end)}
+        {Win bind(event:"a"  action:proc {$} if @Alive then {Send GCPort changeDir(Id west)}  end end)}
+        {Win bind(event:"d" action:proc {$} if @Alive then {Send GCPort changeDir(Id east)}  end end)}
+        
         % Continuously check if the game has finished or an invalid action occurred
         thread
             proc {Loop S}
