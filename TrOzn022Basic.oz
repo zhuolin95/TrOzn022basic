@@ -77,8 +77,6 @@ define
     fun {Decide State}
         % Position
         Dep = {Deplacement State.dir}
-        PosX = State.x + Dep.1
-        PosY = State.y + Dep.2
 
         % Position prochaine des autres 
         NextEn = {OtherNextCells State}
@@ -109,8 +107,8 @@ define
         % Attribution d'un score pour un mouvement 
         fun {Score D}
             Dep = {Deplacement D}
-            X = PosX + Dep.1
-            Y = PosY + Dep.2
+            X = State.x + Dep.1
+            Y = State.y + Dep.2
         in
             % Gros malus si rien libre
             if {Not {IsFree State NextEn X Y}} then ~9999
