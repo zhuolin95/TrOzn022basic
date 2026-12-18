@@ -1,5 +1,7 @@
 functor
 
+import
+    MapGenerator at 'extentions/MapGenerator.ozf'
 export
     'genGrid': GridGenerator
     'bots': Bots
@@ -11,6 +13,9 @@ define
 
     % Respawn cooldown for Energy Cores (in seconds)
     CoreRespawnTime = 10
+
+    % Activer ou non les maps aléatoires
+    UseProceduralMap = true
 
     % Starting bots configuration
     % bot(Team FunctorName SpawnX SpawnY InitialDirection)
@@ -57,6 +62,11 @@ define
     ]
 
     % Returns the 28x28 grid
-    fun {GridGenerator} Map end
+    fun {GridGenerator} 
+        if UseProceduralMap then
+            {MapGenerator.generate Map} 
+        else Map
+        end
+    end
 end
 
